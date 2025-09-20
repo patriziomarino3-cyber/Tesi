@@ -1,0 +1,15 @@
+{
+  "0x600444a9d2938eca777cdfc9c984f9ad9d169a949b53fa0da755badbef9843df": {
+    "nome": "Patrizio",
+    "cognome": "Marino",
+    "matricola": "0322109",
+    "corso": "—",
+    "email": "Patriziomarino03@gmail.com",
+    "civico": "via collatina 226",
+    "residenza": "Roma",
+    "verified": false,
+    "address": "0xC984F9Ad9D169A949B53fA0DA755bADbEF9843Df",
+    "createdAt": "2025-09-19T16:03:08.818Z",
+    "updatedAt": "2025-09-20T08:44:52.889Z"
+  }
+}

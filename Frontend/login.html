@@ -1,0 +1,58 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Login with Blockchain</title>
+  <style>
+    body { font-family: ui-sans-serif, system-ui, Arial; padding: 16px; background:#0f1115; color:#eee }
+    button { padding: 8px 12px; margin-right: 8px; border-radius:6px; border:none; cursor:pointer }
+    pre { background: #111; color: #eee; padding: 12px; border-radius: 8px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <button id="connect">Connect</button>
+  <button id="login">Login</button>
+  <pre id="out"></pre>
+
+  <script type="module">
+    import { ethers } from "https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.min.js";
+
+    let provider, signer, account;
+    const out = document.getElementById('out');
+    const log = (m) => { out.textContent += m + "\n"; out.scrollTop = out.scrollHeight; };
+
+    document.getElementById('connect').onclick = async () => {
+      provider = new ethers.BrowserProvider(window.ethereum);
+      const [acc] = await provider.send('eth_requestAccounts', []);
+      signer = await provider.getSigner();
+      account = ethers.getAddress(acc);
+      const net = await provider.getNetwork();
+      log('Connected: ' + account);
+      log('ChainId: ' + Number(net.chainId));
+    };
+
+    document.getElementById('login').onclick = async () => {
+      const ch = await fetch('http://localhost:3000/challenge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ address: account })
+      }).then(r => r.json());
+
+      log('Challenge:\n' + JSON.stringify(ch, null, 2));
+      if (!ch.ok) return;
+
+      const message = ch.challenge;
+      const signature = await signer.signMessage(message);
+      log('Signature: ' + signature.slice(0, 18) + '…');
+
+      const vr = await fetch('http://localhost:3000/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ address: account, signature })
+      }).then(r => r.json());
+
+      log('Verify response:\n' + JSON.stringify(vr, null, 2));
+    };
+  </script>
+</body>
+</html>

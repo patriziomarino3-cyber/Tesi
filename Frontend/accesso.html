@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8" />
+  <title>Accesso area studenti</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root{--bg:#0f1115;--panel:#141821;--text:#e8eefc;--muted:#a7b1c2;--btn:#1b2230;--btnHover:#232c40;--ok:#29d18a;--bad:#ff6b6b;--radius:14px}
+    body{margin:0;background:var(--bg);color:var(--text);font-family:ui-sans-serif,system-ui,Segoe UI,Roboto,Arial;padding:28px}
+    .wrap{width:min(980px,100%);margin:auto}
+    h1{margin:0 0 14px}
+    .card{background:var(--panel);border-radius:var(--radius);padding:18px;margin:18px 0}
+    .two{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+    .center{display:flex;justify-content:center}
+    .muted{color:var(--muted)}
+    .btn{border:1px solid #2a3347;background:var(--btn);color:var(--text);padding:12px 18px;border-radius:12px;cursor:pointer;font-weight:700}
+    .btn:disabled{opacity:.55;cursor:not-allowed}
+    .btn:hover:not(:disabled){background:var(--btnHover)}
+    .state{font-weight:700}
+    .green{color:var(--ok)} .red{color:var(--bad)}
+    .box{background:#0f141f;border:1px solid #263147;border-radius:12px;padding:18px;margin-top:16px}
+    .row{display:flex;gap:12px;align-items:center;margin:10px 0}
+    input{width:100%;background:#0b0f17;border:1px solid #263147;border-radius:10px;padding:12px;color:var(--text)}
+    .small{font-size:13px;color:var(--muted)}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>ACCESSO AREA STUDENTI</h1>
+
+    <div class="two">
+      <!-- Wallet -->
+      <div class="card">
+        <div class="center" style="flex-direction:column;gap:10px">
+          <button id="btnLoginWallet" class="btn" disabled>ACCEDI CON METAMASK WALLET</button>
+          <div class="muted">Portafoglio <span id="mmState" class="state red">non connesso</span></div>
+        </div>
+
+        <div class="box muted" style="margin-top:14px">
+          La tua public key resta sulla blockchain di Avalanche. Qui firmi solo una challenge di accesso.
+        </div>
+      </div>
+
+      <!-- Demo email/password -->
+      <div class="card">
+        <h3>Accesso demo (email + password)</h3>
+        <div class="small muted">Modalità di prova: i dati restano nel tuo browser (localStorage).</div>
+
+        <div class="row" style="margin-top:12px">
+          <input id="demoLogin" placeholder="email (es. nome.cognome@demo.local)" />
+        </div>
+        <div class="row">
+          <input id="demoPwd" type="password" placeholder="Password (demo)" />
+        </div>
+
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <button id="btnDemoLogin" class="btn">ENTRA (demo)</button>
+          <button id="btnDemoRegister" class="btn" style="background:#262b35">REGISTRA (demo)</button>
+        </div>
+
+        <div id="demoMsg" class="small muted" style="margin-top:10px"></div>
+
+        <div style="margin-top:12px" class="small muted">
+          Nota: "REGISTRA (demo)" crea un profilo locale con matricola fittizia (incrementale) e ti porta alla dashboard.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ethers v6 -->
+  <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
+  <script>
+    const API = "http://127.0.0.1:3000"; // server auth (wallet flow)
+    const btnLogin = document.getElementById("btnLoginWallet");
+    const mmState  = document.getElementById("mmState");
+    let provider, signer, account;
+
+    // ----- Wallet flow -----
+    async function checkConnection() {
+      try {
+        if (!window.ethereum){ mmState.textContent = "MetaMask non trovato"; return; }
+        const accs = await window.ethereum.request({ method: "eth_accounts" });
+        const connected = accs && accs.length > 0;
+        if (connected) {
+          provider = new ethers.BrowserProvider(window.ethereum, "any");
+          signer   = await provider.getSigner();
+          account  = await signer.getAddress();
+        }
+        mmState.textContent = connected ? "connesso" : "non connesso";
+        mmState.classList.toggle("green", connected);
+        mmState.classList.toggle("red", !connected);
+        btnLogin.disabled = !connected;
+      } catch {}
+    }
+
+    btnLogin.addEventListener("click", async () => {
+      try {
+        if (!account) return;
+
+        // 1) challenge
+        const ch = await fetch(`${API}/challenge`, {
+          method: "POST",
+          headers: {"Content-Type":"application/json"},
+          body: JSON.stringify({ address: account })
+        }).then(r=>r.json());
+        if (!ch.ok) throw new Error(ch.error || "Challenge fallita");
+
+        // 2) firma
+        const signature = await signer.signMessage(ch.challenge);
+
+        // 3) verify → server imposta cookie
+        const vr = await fetch(`${API}/verify`, {
+          method: "POST",
+          headers: {"Content-Type":"application/json"},
+          credentials: "include",
+          body: JSON.stringify({ address: account, signature })
+        }).then(r=>r.json());
+        if (!vr.ok) throw new Error(vr.error || "Verifica fallita");
+
+        // 4) redirect ROBUSTO: vai in dashboard; deciderà lei (onboarding o dati)
+        window.location.href = "dashboard.html";
+      } catch (e) {
+        alert(e.message || String(e));
+      }
+    });
+
+    checkConnection();
+    if (window.ethereum) {
+      window.ethereum.on?.("accountsChanged", checkConnection);
+      window.ethereum.on?.("chainChanged",   checkConnection);
+    }
+
+    // ----- Demo flow (localStorage) -----
+    const btnDemoLogin = document.getElementById("btnDemoLogin");
+    const btnDemoRegister = document.getElementById("btnDemoRegister");
+    const demoLogin = document.getElementById("demoLogin");
+    const demoPwd = document.getElementById("demoPwd");
+    const demoMsg = document.getElementById("demoMsg");
+
+    function readDemoDB(){
+      try { return JSON.parse(localStorage.getItem("demoStudents") || "{}"); } catch { return {}; }
+    }
+    function writeDemoDB(db){ localStorage.setItem("demoStudents", JSON.stringify(db)); }
+
+    // auto-allocate matricola demo (base 0322109)
+    function allocateDemoMatricola(){
+      const db = readDemoDB();
+      let max = 0;
+      for (const v of Object.values(db)){
+        if (!v || !v.matricola) continue;
+        const m = String(v.matricola).replace(/\D/g,"");
+        if (!m) continue;
+        const n = Number(m);
+        if (!Number.isNaN(n) && n > max) max = n;
+      }
+      const base = 322109;
+      if (max < base) max = base - 1;
+      const next = max + 1;
+      return String(next).padStart(7, "0");
+    }
+
+    btnDemoRegister.addEventListener("click", () => {
+      const email = demoLogin.value.trim();
+      const pwd = demoPwd.value.trim();
+      if (!email || !pwd) { demoMsg.textContent = "Inserisci email e password (demo)."; return; }
+
+      const db = readDemoDB();
+      const id = "demo:" + email.toLowerCase();
+      if (db[id]) { demoMsg.textContent = "Account demo già esistente. Usa ENTRA."; return; }
+
+      const rec = {
+        nome: "Demo",
+        cognome: "Utente",
+        matricola: allocateDemoMatricola(),
+        email, civico: "", residenza: "", address: "0xDEMO",
+        _pwd: pwd
+      };
+      db[id] = rec; writeDemoDB(db);
+
+      localStorage.setItem("demoSession", JSON.stringify({ id, addr: rec.address }));
+      demoMsg.textContent = "Registrazione demo completata. Reindirizzamento…";
+      setTimeout(()=> window.location.href = "dashboard.html", 600);
+    });
+
+    btnDemoLogin.addEventListener("click", () => {
+      const email = demoLogin.value.trim();
+      const pwd = demoPwd.value.trim();
+      if (!email || !pwd) { demoMsg.textContent = "Inserisci email e password (demo)."; return; }
+      const db = readDemoDB();
+      const id = "demo:" + email.toLowerCase();
+      const rec = db[id];
+      if (!rec || rec._pwd !== pwd) { demoMsg.textContent = "Credenziali demo errate."; return; }
+      localStorage.setItem("demoSession", JSON.stringify({ id, addr: rec.address }));
+      demoMsg.textContent = "Accesso demo OK. Reindirizzamento…";
+      setTimeout(()=> window.location.href = "dashboard.html", 400);
+    });
+  </script>
+</body>
+</html>

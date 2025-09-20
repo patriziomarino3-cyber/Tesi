@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8" />
+  <title>Area Studenti – Dati personali</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root{--bg:#0f1115;--panel:#141821;--text:#e8eefc;--muted:#a7b1c2;--radius:16px}
+    body{margin:0;background:var(--bg);color:var(--text);font-family:ui-sans-serif,system-ui,Segoe UI,Roboto,Arial;padding:28px}
+    .wrap{max-width:1000px;margin:0 auto}
+    h1{font-size:clamp(26px,3.4vw,40px);margin:6px 0 10px}
+    .muted{color:var(--muted)}
+    .card{background:var(--panel);border-radius:var(--radius);padding:22px;margin-top:18px;box-shadow:0 8px 28px rgba(0,0,0,.25)}
+    .kv{display:grid;grid-template-columns:220px 1fr;gap:10px 14px;margin-top:8px}
+    .kv div:nth-child(odd){color:var(--muted)}
+    .back{display:inline-block;color:var(--muted);text-decoration:none}
+    .btn{border:1px solid #2a3347;background:#1b2230;color:var(--text);padding:8px 12px;border-radius:8px;cursor:pointer;font-weight:700}
+    .small{font-size:13px;color:var(--muted)}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <a class="back" href="accesso.html">← Esci / cambia account</a>
+      
+    </div>
+    <h1>Area Studenti</h1>
+    <div class="muted" id="subtitle">Benvenuto</div>
+
+    <div class="card">
+      <h3>Dati personali</h3>
+      <div class="kv" id="kv"></div>
+    </div>
+
+    <div class="card">
+      <h3>Carriera</h3>
+      <div class="kv" id="career"></div>
+    </div>
+
+    <div style="margin-top:14px" class="small muted" id="hint"></div>
+  </div>
+
+  <script>
+    const API = "http://127.0.0.1:3000";
+
+    function renderKV(el, obj){
+      el.innerHTML = "";
+      for (const [k,v] of Object.entries(obj)){
+        const key = document.createElement("div"); key.textContent = k;
+        const val = document.createElement("div"); val.textContent = v ?? "";
+        el.appendChild(key); el.appendChild(val);
+      }
+    }
+
+    async function tryServerMe(){
+      try{
+        const res = await fetch(`${API}/me`, { credentials: "include" });
+        const js  = await res.json();
+        return js.ok ? js : null;
+      }catch{ return null; }
+    }
+
+    // fallback DEMO (localStorage)
+    function tryDemoSession(){
+      try {
+        const s = JSON.parse(localStorage.getItem("demoSession") || "null");
+        if (!s || !s.id) return null;
+        const db = JSON.parse(localStorage.getItem("demoStudents") || "{}");
+        const rec = db[s.id];
+        if (!rec) return null;
+        return { demo: true, addr: rec.address, data: rec };
+      } catch { return null; }
+    }
+
+    (async function init(){
+      const me = await tryServerMe();
+      if (me) {
+        if (me.isNew) { window.location.href = "onboarding.html"; return; }
+        const d = me.data || {};
+        document.getElementById("subtitle").textContent = `Benvenuto, ${d.nome || ""} ${d.cognome || ""}`;
+        renderKV(document.getElementById("kv"), {
+          "Nome": `${d.nome || ""} ${d.cognome || ""}`,
+          "Matricola": d.matricola || "-",
+          "Indirizzo (EOA)": me.addr,
+          "E-mail": d.email || "-",
+          "Residenza": d.residenza || "-",
+          "Civico": d.civico || "-"
+        });
+        renderKV(document.getElementById("career"), {
+          "Corso di laurea": d.corso || "-",
+          "Anno": d.anno || "-",
+          "Stato carriera": d.stato || "-",
+          "CFU": d.cfu || "-",
+          "Piano di studi": d.piano || "-"
+        });
+        document.getElementById("hint").textContent = "Sessione autenticata via wallet (server).";
+        return;
+      }
+
+      const demo = tryDemoSession();
+      if (demo) {
+        const d = demo.data;
+        document.getElementById("subtitle").textContent = `Benvenuto (demo), ${d.nome} ${d.cognome}`;
+        renderKV(document.getElementById("kv"), {
+          "Nome": `${d.nome} ${d.cognome}`,
+          "Matricola": d.matricola || "-",
+          "Indirizzo (EOA)": d.address || "demo",
+          "E-mail": d.email || "-",
+          "Residenza": d.residenza || "-",
+          "Civico": d.civico || "-"
+        });
+        renderKV(document.getElementById("career"), {
+          "Corso di laurea": d.corso || "-",
+          "Anno": d.anno || "-",
+          "Stato carriera": d.stato || "-",
+          "CFU": d.cfu || "-",
+          "Piano di studi": d.piano || "-"
+        });
+        document.getElementById("hint").textContent = "Modalità demo: sessione nel browser (localStorage).";
+        return;
+      }
+
+      document.getElementById("subtitle").textContent = "Sessione scaduta: effettua nuovamente il login.";
+      renderKV(document.getElementById("kv"), { "Errore": "Nessuna sessione attiva" });
+      document.getElementById("hint").textContent = "Usa il login con MetaMask oppure la modalità demo in Accesso.";
+    })();
+  </script>
+</body>
+</html>

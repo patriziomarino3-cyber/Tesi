@@ -1,0 +1,40 @@
+
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8" />
+  <title>Area Studenti | Benvenuto</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root{
+      --bg:#0f1115; --panel:#141821; --text:#e8eefc; --muted:#a7b1c2;
+      --btn:#1b2230; --btnHover:#232c40; --radius:16px;
+    }
+    body{margin:0;background:var(--bg);color:var(--text);
+         font-family:ui-sans-serif,system-ui,Segoe UI,Roboto,Arial;padding:28px}
+    .wrap{max-width:1000px;margin:0 auto}
+    h1{font-size:clamp(26px,3.5vw,44px);margin:6px 0 10px}
+    .muted{color:var(--muted)}
+    .card{background:var(--panel);border-radius:var(--radius);padding:26px;
+          margin-top:18px;box-shadow:0 8px 28px rgba(0,0,0,.25)}
+    .btn{display:inline-block;background:var(--btn);border:1px solid #2a3347;
+         color:var(--text);padding:12px 18px;border-radius:12px;font-weight:700;
+         text-decoration:none;transition:.15s background,.15s transform;margin-right:12px}
+    .btn:hover{background:var(--btnHover);transform:translateY(-1px)}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="muted">Università degli Studi | Portale studenti</div>
+    <h1>Area Studenti</h1>
+
+    <div class="card">
+      <p>Benvenuto nell’Area Studenti. Da qui puoi accedere ai tuoi servizi online.</p>
+      <p class="muted">Per proseguire, scegli un’opzione:</p>
+      
+      <a class="btn" href="accesso.html">Accedi</a>
+      <a class="btn" href="register.html">Registrati</a>
+    </div>
+  </div>
+</body>
+</html>

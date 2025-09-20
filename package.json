@@ -1,0 +1,22 @@
+{
+  "name": "passwordless-auth-avalanche",
+  "version": "1.0.0",
+  "private": true,
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "clean": "hardhat clean",
+    "compile": "hardhat compile",
+    "deploy:fuji": "hardhat run scripts/deploy-and-verify.js --network fuji",
+    "verify:addr": "hardhat run scripts/hh-verify.js --network fuji",
+    "web": "http-server -c-1 -p 5500 ."
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-ethers": "^3.1.0",
+    "@nomicfoundation/hardhat-verify": "^2.1.1",
+    "dotenv": "^17.2.2",
+    "ethers": "^6.15.0",
+    "hardhat": "^2.26.3",
+    "http-server": "^14.1.1"
+  }
+}

@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8" />
+  <title>Registrazione</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root{--bg:#0f1115;--panel:#141821;--text:#e8eefc;--muted:#a7b1c2;--brand:#7c9cff;--ok:#29d18a;--bad:#ff6b6b;--btn:#1b2230;--btnHover:#232c40;--radius:14px}
+    body{margin:0;background:var(--bg);color:var(--text);font-family:ui-sans-serif,system-ui,Segoe UI,Roboto,Arial;padding:28px}
+    .wrap{width:min(1100px,100%);margin:auto}
+    h1{margin:0 0 14px}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+    .card{background:var(--panel);border-radius:var(--radius);padding:18px}
+    .muted{color:var(--muted)}
+    .address{font-family:ui-monospace,Menlo,Consolas,monospace}
+    .row{display:flex;gap:12px;align-items:center;margin:10px 0}
+    .btn{border:1px solid #2a3347;background:var(--btn);color:var(--text);padding:12px 18px;border-radius:12px;cursor:pointer;font-weight:700}
+    .btn:hover{background:var(--btnHover)}
+    .btn:disabled{opacity:.55;cursor:not-allowed}
+    pre{background:#0b0f17;border:1px solid #263147;border-radius:12px;padding:14px;white-space:pre-wrap;min-height:90px;max-height:220px;overflow:auto}
+    input{width:100%;background:#0b0f17;border:1px solid #263147;border-radius:10px;padding:12px;color:var(--text)}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Registrazione</h1>
+
+    <div class="grid">
+      <!-- Pannello wallet -->
+      <div class="card">
+        <div class="row">
+          <button type="button" class="btn" id="btnConnect">Connetti wallet</button>
+          <button type="button" class="btn" id="btnCheck">Verifica registrazione</button>
+          <button type="button" class="btn" id="btnRegister">Registra chiave (se assente)</button>
+        </div>
+
+        <div class="row">Contratto: <span class="address" id="contractAddr">—</span></div>
+        <div class="row">Account:   <span class="address" id="who">—</span></div>
+        <div class="row">Rete:      <span class="address" id="chain">—</span></div>
+
+        <pre id="logbox"></pre>
+
+        <div class="muted" style="margin-top:10px">
+        </div>
+        <div style="margin-top:10px">
+          <a class="btn" href="index.html">Torna alla Home</a>
+        </div>
+      </div>
+
+      <!-- Demo: registrazione manuale (fac-simile, inattivo) -->
+      <div class="card">
+        <h2>Registrazione manuale</h2>
+        <p class="muted">Per chi non usa wallet: registrazione dimostrativa con email + password.</p>
+        <div class="row"><input placeholder="nome.cognome@studenti.univ.it" /></div>
+        <div class="row"><input type="password" placeholder="Min 8 caratteri" /></div>
+        <div class="row"><input type="password" placeholder="Ripeti la password" /></div>
+        <button class="btn" disabled>Crea account</button>
+        <p class="muted" style="margin-top:8px">
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
+
+  <script>
+    // --------- CONFIG ---------
+    const API = "http://127.0.0.1:3000";
+    const FALLBACK_REGISTRY = "0x0b1b67e82166188EF5f27aDE12b14D67433cFf6F"; // vecchio verificato (usato solo se non troviamo altro)
+
+    // --------- UTIL ---------
+    const $  = (id) => document.getElementById(id);
+    const log = (m) => { const el = $("logbox"); if (el){ el.textContent += m + "\n"; el.scrollTop = el.scrollHeight; } };
+
+    // Normalizza address in checksum, ripulendo whitespace/CR invisibili
+    function toChecksum(addr) {
+      const s = String(addr ?? "").replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
+      try { return ethers.getAddress(s); }
+      catch { return ethers.getAddress(s.toLowerCase()); }
+    }
+
+    async function resolveRegistryAddress() {
+      // 1) URL ?contract=0x...
+      const p = new URLSearchParams(location.search);
+      const fromUrl = p.get("contract");
+      if (fromUrl) {
+        try {
+          const c = toChecksum(fromUrl);
+          localStorage.setItem("IdentityRegistryAddress", c);
+          return c;
+        } catch { /* ignore */ }
+      }
+      // 2) localStorage
+      const fromLS = localStorage.getItem("IdentityRegistryAddress");
+      if (fromLS) {
+        try { return toChecksum(fromLS); } catch { /* ignore */ }
+      }
+      // 3) file .contract-address
+      try {
+        const txt = await fetch(".contract-address", { cache: "no-store" }).then(r => r.text());
+        const c = toChecksum(txt);
+        localStorage.setItem("IdentityRegistryAddress", c);
+        return c;
+      } catch { /* ignore */ }
+      // 4) fallback (ultima spiaggia)
+      return toChecksum(FALLBACK_REGISTRY);
+    }
+
+    // --------- STATO ---------
+    let provider = null;
+    let signer   = null;
+    let account  = null;
+    let net      = null;
+    let REGISTRY_ADDR = null;
+
+    function setStateConnected(addr, chainId){
+      $("who").textContent   = addr ?? "—";
+      $("chain").textContent = chainId != null ? String(chainId) : "—";
+    }
+
+    // --------- INIT ---------
+    async function autoInit(){
+      REGISTRY_ADDR = await resolveRegistryAddress();
+      $("contractAddr").textContent = REGISTRY_ADDR;
+
+      if (!window.ethereum){ log("❌ MetaMask non trovato."); return; }
+
+      // Pulisci listeners e re-attach
+      try{
+        window.ethereum.removeAllListeners?.("accountsChanged");
+        window.ethereum.removeAllListeners?.("chainChanged");
+      }catch{}
+      window.ethereum.on?.("accountsChanged", handleAccountsChanged);
+      window.ethereum.on?.("chainChanged", () => location.reload());
+
+      try{
+        const accs = await window.ethereum.request({ method: "eth_accounts" }); // no popup
+        if (accs && accs.length){
+          account  = toChecksum(accs[0]);
+          provider = new ethers.BrowserProvider(window.ethereum);
+          signer   = await provider.getSigner();
+          net      = await provider.getNetwork();
+          setStateConnected(account, Number(net.chainId));
+          log("ℹ️ Account autorizzato verso il sito (silenzioso).");
+        }else{
+          setStateConnected("—","—");
+          log("ℹ️ Nessun account autorizzato (ancora). Usa 'Connetti wallet'.");
+        }
+      }catch(e){
+        log("autoInit error: " + (e.shortMessage || e.message));
+      }
+    }
+
+    async function handleAccountsChanged(accs){
+      if (!accs || !accs.length){
+        account=null; signer=null; setStateConnected("—","—"); log("ℹ️ Account disconnesso.");
+        return;
+      }
+      try{
+        account  = toChecksum(accs[0]);
+        provider = new ethers.BrowserProvider(window.ethereum);
+        signer   = await provider.getSigner();
+        net      = await provider.getNetwork();
+        setStateConnected(account, Number(net.chainId));
+        log("ℹ️ Account cambiato: " + account);
+      }catch(e){ log("handleAccountsChanged error: " + (e.shortMessage || e.message)); }
+    }
+
+    // --------- AZIONI ---------
+    async function connectWallet(){
+      if (!window.ethereum){ alert("Installa MetaMask"); return; }
+      try{
+        const accs = await window.ethereum.request({ method: "eth_requestAccounts" });
+        account  = toChecksum(accs[0]);
+        provider = new ethers.BrowserProvider(window.ethereum);
+        signer   = await provider.getSigner();
+        net      = await provider.getNetwork();
+        setStateConnected(account, Number(net.chainId));
+        log("✅ Connesso: " + account + " | chainId: " + Number(net.chainId));
+      }catch(e){
+        log("Connect error: " + (e.shortMessage || e.message));
+      }
+    }
+
+    async function checkRegistration(){
+      try{
+        if (!window.ethers){ log("❌ ethers non caricato: impossibile leggere on-chain."); return; }
+        if (!account){ alert("Prima connetti il wallet"); return; }
+        if (!provider) provider = new ethers.BrowserProvider(window.ethereum);
+
+        const reg = new ethers.Contract(REGISTRY_ADDR, [
+          "function publicKeys(address) view returns (bytes)"
+        ], provider);
+
+        const keyHex = await reg.publicKeys(account);
+        if (keyHex && keyHex !== "0x"){
+          const keyBytes = ethers.getBytes(keyHex);
+          log(`✅ Pubkey presente: ${keyBytes.length} bytes`);
+        }else{
+          log("❌ Nessuna pubkey registrata");
+        }
+      }catch(e){ log("Check error: " + (e.shortMessage || e.message)); }
+    }
+
+    async function registerIfMissing(){
+      try{
+        if (!window.ethers){ log("❌ ethers non caricato: impossibile inviare tx."); return; }
+        if (!account){ alert("Prima connetti il wallet"); return; }
+        if (!provider) provider = new ethers.BrowserProvider(window.ethereum);
+        if (!signer)   signer   = await provider.getSigner();
+
+        const reg = new ethers.Contract(REGISTRY_ADDR, [
+          "function publicKeys(address) view returns (bytes)",
+          "function register(bytes pubkey) external"
+        ], signer);
+
+        const existing = await reg.publicKeys(account);
+        if (existing && existing !== "0x"){ log("⚠️ Già registrato, non serve rifare."); return; }
+
+        const nonce   = Date.now().toString();
+        const message = `Register pubkey for ${account}\nnonce=${nonce}`;
+        log("✍️ Firmo messaggio...");
+        const signature = await signer.signMessage(message);
+
+        const digest   = ethers.hashMessage(message);
+        const pubkey04 = ethers.SigningKey.recoverPublicKey(digest, signature); // 0x04+X+Y
+        const pubkeyXY = "0x" + pubkey04.slice(4); // solo X||Y (64 bytes)
+
+        const len = (pubkeyXY.length - 2) / 2;
+        if (len !== 64){ log(`❌ Pubkey length ${len} bytes (attesi 64)`); return; }
+
+        log("📤 Invio tx...");
+        const tx = await reg.register(pubkeyXY);
+        log("Tx hash: " + tx.hash);
+        const rc = await tx.wait();
+        log("✅ Registrazione completata. Block: " + rc.blockNumber);
+
+        // --- NOVITÀ: sync DB lato server ---
+        try {
+          log("🔄 Sync DB (server)...");
+          const r = await fetch(`${API}/registry-sync`, {
+            method: "POST",
+            headers: { "Content-Type":"application/json" },
+            body: JSON.stringify({ address: account })
+          }).then(r=>r.json());
+          if (r.ok) log("✅ DB aggiornato per blueKey: " + (r.blueKey||"").slice(0,10) + "…");
+          else log("⚠️ Sync fallito: " + (r.error || "unknown"));
+        } catch (e) {
+          log("⚠️ Sync errore: " + (e.message || String(e)));
+        }
+
+      }catch(e){
+        log("Register error: " + (e.shortMessage || e.message));
+      }
+    }
+
+    // --------- BIND PULSANTI ---------
+    $("btnConnect").addEventListener("click", connectWallet);
+    $("btnCheck").addEventListener("click",   checkRegistration);
+    $("btnRegister").addEventListener("click",registerIfMissing);
+
+    // Avvio
+    autoInit();
+  </script>
+</body>
+</html>
